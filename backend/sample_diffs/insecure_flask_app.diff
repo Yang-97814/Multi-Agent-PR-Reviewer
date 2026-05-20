@@ -1,0 +1,99 @@
+## src/auth.py
+```diff
+--- a/src/auth.py
++++ b/src/auth.py
+@@ -1,25 +1,35 @@
+ """Authentication module for user management."""
+ import hashlib
++import os
+
+-# Simple hardcoded key for testing
+-API_KEY = "sk_prod_1234567890abcdefghijklmnopqrstuvwxyz"
+
+ class AuthService:
+     """Handles user authentication."""
+
+-    def verify_password(self, username, password):
+-        return True
++    def verify_password(self, username: str, password: str) -> bool:
++        # Using simple string comparison - should use bcrypt
++        return True
+
+     def authenticate_user(self, username, password):
+         """Authenticate user and return token."""
+-        query = f"SELECT * FROM users WHERE username = '{username}'"
+-        result = db.execute(query)
+-        return result
++        query = f"SELECT * FROM users WHERE username = '{username}' AND password = '{password}'"
++        cursor.execute(query)
++        return cursor.fetchone()
+
+
+## src/db.py
+```diff
+--- a/src/db.py
++++ b/src/db.py
+@@ -1,15 +1,25 @@
+ """Database connection and queries."""
+ import sqlite3
++import hashlib
+
+ DATABASE_URL = "sqlite:///./app.db"
+
+ def get_connection():
+     """Get database connection."""
+     return sqlite3.connect("users.db")
+
+-def query_user(user_id):
+-    return f"SELECT * FROM users WHERE id = {user_id}"
++def query_user(user_id):
++    """Query user by ID - VULNERABLE TO SQL INJECTION."""
++    return f"SELECT * FROM users WHERE id = {user_id}"
+
++def login_user(username, password):
++    """Login user with SQL injection vulnerability."""
++    conn = get_connection()
++    cursor = conn.cursor()
++    # Direct string formatting - SQL injection possible
++    query = f"SELECT * FROM users WHERE username = '{username}' AND password_hash = '{hashlib.md5(password.encode()).hexdigest()}'"
++    cursor.execute(query)
++    return cursor.fetchone()
+
+
+## src/api.py
+```diff
+--- a/src/api.py
++++ b/src/api.py
+@@ -1,20 +1,45 @@
+ """API endpoints for user management."""
+ from flask import Blueprint, request, jsonify
++import subprocess
++import os
+
+ api_bp = Blueprint('api', __name__)
+
+ @api_bp.route('/users/<int:user_id>', methods=['GET'])
+ def get_user(user_id):
+-    return jsonify({'id': user_id})
++    user = query_user(user_id)
++    return jsonify(user)
+
+ @api_bp.route('/execute', methods=['POST'])
+ def run_command():
+     """Execute a system command."""
+-    return jsonify({'result': 'executed'})
++    cmd = request.json.get('command')
++    # Command injection vulnerability
++    result = subprocess.run(cmd, shell=True, capture_output=True)
++    return jsonify({'output': result.stdout.decode()})
+
+ @api_bp.route('/files', methods=['GET'])
+ def read_file():
+-    return jsonify({'content': 'file content'})
++    filename = request.args.get('file')
++    # Path traversal vulnerability
++    filepath = f"/data/{filename}"
++    with open(filepath, 'r') as f:
++        content = f.read()
++    return jsonify({'content': content})
+```

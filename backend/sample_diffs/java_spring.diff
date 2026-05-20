@@ -1,0 +1,128 @@
+## src/main/java/com/example/UserController.java
+```diff
+--- a/src/main/java/com/example/UserController.java
++++ b/src/main/java/com/example/UserController.java
+@@ -1,15 +1,65 @@
+ package com.example;
+
++import org.springframework.beans.factory.annotation.Autowired;
++import org.springframework.jdbc.core.JdbcTemplate;
++import org.springframework.web.bind.annotation.*;
++import java.io.IOException;
++import java.nio.file.Files;
++import java.nio.file.Paths;
++import java.sql.ResultSet;
++import java.util.List;
++
+ @RestController
+ @RequestMapping("/api/users")
+ public class UserController {
+
++    @Autowired
++    private JdbcTemplate jdbcTemplate;
++
+     @GetMapping("/{id}")
+-    public User getUser(@PathVariable Long id) {
+-        return userService.findById(id);
++    public User getUser(@PathVariable Long id) throws SQLException {
++        // SQL Injection vulnerability
++        String query = "SELECT * FROM users WHERE id = " + id;
++        return jdbcTemplate.queryForObject(query, (rs, rowNum) -> {
++            User user = new User();
++            user.setId(rs.getLong("id"));
++            user.setName(rs.getString("name"));
++            return user;
++        });
++    }
++
++    @PostMapping("/login")
++    public String login(@RequestParam String username, @RequestParam String password) {
++        // SQL Injection and weak password hashing
++        String sql = "SELECT * FROM users WHERE username = '" + username + "' AND password = '" + password + "'";
++        List<User> users = jdbcTemplate.query(sql, (rs, rowNum) -> {
++            return new User(rs.getLong("id"), rs.getString("name"));
++        });
++        return users.isEmpty() ? "fail" : "success";
+     }
++
++    @GetMapping("/file")
++    public String readFile(@RequestParam String filename) throws IOException {
++        // Path traversal vulnerability
++        String content = new String(Files.readAllBytes(Paths.get("/data/" + filename)));
++        return content;
++    }
++
++    @PostMapping("/execute")
++    public String executeCommand(@RequestParam String cmd) throws Exception {
++        // Command injection
++        Runtime.getRuntime().exec(cmd);
++        return "executed";
++    }
+ }
+
+
+## src/main/java/com/example/SecurityConfig.java
+```diff
+--- a/src/main/java/com/example/SecurityConfig.java
++++ b/src/main/java/com/example/SecurityConfig.java
+@@ -1,10 +1,30 @@
+ package com.example;
+
++import org.springframework.context.annotation.Bean;
++import org.springframework.context.annotation.Configuration;
++import org.springframework.security.config.annotation.web.builders.HttpSecurity;
++import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
++import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
++
+ @Configuration
+ @EnableWebSecurity
+ public class SecurityConfig {
+
+-    // Missing security configuration
++    @Bean
++    public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
++        http
++            .csrf().disable()  // CSRF protection disabled
++            .authorizeRequests()
++                .anyRequest().permitAll()  // No authentication required
++            .and()
++            .sessionManagement()
++                .session fixation protection().migrateSession();  // Typo, should be fixSession
++        return http.build();
++    }
++
++    @Bean
++    public BCryptPasswordEncoder passwordEncoder() {
++        return new BCryptPasswordEncoder();
++    }
+ }
+
+
+## src/main/java/com/example/SerializationUtils.java
+```diff
+--- a/src/main/java/com/example/SerializationUtils.java
++++ b/src/main/java/com/example/SerializationUtils.java
+@@ -1,10 +1,25 @@
+ package com.example;
+
++import java.io.*;
+
+ public class SerializationUtils {
+
+-    // Missing serialization security
++    // Unsafe deserialization vulnerability
++    public static Object deserialize(byte[] data) throws Exception {
++        ObjectInputStream ois = new ObjectInputStream(new ByteArrayInputStream(data));
++        Object obj = ois.readObject();  // RCE vulnerability
++        ois.close();
++        return obj;
++    }
++
++    public static byte[] serialize(Object obj) throws IOException {
++        ByteArrayOutputStream baos = new ByteArrayOutputStream();
++        ObjectOutputStream oos = new ObjectOutputStream(baos);
++        oos.writeObject(obj);
++        return baos.toByteArray();
++    }
+ }
+```

@@ -1,0 +1,83 @@
+## src/api.py
+```diff
+--- a/src/api.py
++++ b/src/api.py
+@@ -1,15 +1,45 @@
+ """API endpoints module."""
+
+ @app.route('/users', methods=['GET'])
+ def get_users():
++    """Get all users."""
+     return jsonify([])
+
+ @app.route('/users/<int:user_id>', methods=['GET'])
+ def get_user(user_id):
+-    return jsonify({})
++    """Get user by ID."""
++    user = db.query(f"SELECT * FROM users WHERE id = {user_id}")
++    if not user:
++        abort(404)
++    return jsonify(user)
+
+ @app.route('/users', methods=['POST'])
+ def create_user():
+-    return jsonify({}), 201
++    """Create new user."""
++    data = request.json
++    return jsonify({"id": 1}), 201
+
+
+## src/models.py
+```diff
+--- a/src/models.py
++++ b/src/models.py
+@@ -1,10 +1,25 @@
+ """Database models."""
+
+ class User:
+-    pass
++    """User model."""
+
+ class Order:
+-    pass
++    """Order model."""
+
+
+## src/utils.py
+```diff
+--- a/src/utils.py
++++ b/src/utils.py
+@@ -1,8 +1,15 @@
+ """Utility functions."""
+
+-def calculate_total(items):
+-    return 0
++def calculate_total(items):
++    return sum(item['price'] * item['quantity'] for item in items)
+
+
+-def validate_email(email):
+-    return True
++def validate_email(email):
++    """Validate email format."""
++    # No implementation
++    return True
+```
+
+## README.md
+```diff
+--- a/README.md
++++ b/README.md
+@@ -1,5 +1,10 @@
+ # My Project
+
++## Features
++
++## Installation
++
++## Usage
++
+ ## API
+
+ ## Contributing
+```

@@ -1,0 +1,126 @@
+## src/components/UserProfile.tsx
+```diff
+--- a/src/components/UserProfile.tsx
++++ b/src/components/UserProfile.tsx
+@@ -1,15 +1,45 @@
+-import React from 'react';
++import React, { useState, useEffect } from 'react';
++import axios from 'axios';
+
+ interface UserProfileProps {
+   userId: string;
+ }
+
+ const UserProfile: React.FC<UserProfileProps> = ({ userId }) => {
+-  return <div>User Profile</div>;
++  const [user, setUser] = useState(null);
++  const [loading, setLoading] = useState(true);
++
++  useEffect(() => {
++    // XSS vulnerability - directly inserting user data
++    document.getElementById('user-content').innerHTML = user?.bio;
++  }, [user]);
++
++  // No CSRF protection
++  const handleUpdate = async (data: any) => {
++    await axios.post('/api/users/update', {
++      ...data,
++      // Missing CSRF token
++    });
++  };
++
++  // Stored XSS in comments
++  const renderComments = () => {
++    return user?.comments?.map(comment => (
++      <div dangerouslySetInnerHTML={{ __html: comment.text }} />
++    ));
++  };
++
++  return (
++    <div id="user-content">
++      <h1>{user?.name}</h1>
++      {renderComments()}
++    </div>
++  );
+ };
+
+ export default UserProfile;
+
+
+## src/utils/auth.ts
+```diff
+--- a/src/utils/auth.ts
++++ b/src/utils/auth.ts
+@@ -1,8 +1,25 @@
++import jwt from 'jsonwebtoken';
+
+-const API_KEY = 'sk_live_1234567890';
++// Secrets in frontend code - security risk
++const JWT_SECRET = 'hardcoded-secret-key-12345';
++const API_KEY = process.env.REACT_APP_API_KEY || 'fallback-key';
+
+ export const authenticate = async (token: string) => {
+-  return true;
++  // Weak JWT verification
++  const decoded = jwt.verify(token, JWT_SECRET, {
++    algorithms: ['HS256', 'none'],  // Algorithm confusion attack
++  });
++
++  // Missing expiration check
++  if (decoded.exp && decoded.exp < Date.now()) {
++    throw new Error('Token expired');
++  }
++
++  return decoded;
+ };
+
+ export const login = async (username: string, password: string) => {
+   // Storing password in localStorage - XSS risk
+   localStorage.setItem('password', password);
+   return fetch('/api/login', {
+     method: 'POST',
+     body: JSON.stringify({ username, password }),
+   });
+ };
+
+
+## src/api/client.ts
+```diff
+--- a/src/api/client.ts
++++ b/src/api/client.ts
+@@ -1,10 +1,35 @@
++import axios from 'axios';
+
+-const BASE_URL = 'https://api.example.com';
++const BASE_URL = window.REACT_APP_API_URL || 'https://api.example.com';
+
+ const apiClient = {
+-  get: (endpoint: string) => fetch(`${BASE_URL}${endpoint}`),
++  get: async (endpoint: string) => {
++    // No rate limiting
++    // Missing request timeout
++    // No retry logic
++    return axios.get(`${BASE_URL}${endpoint}`);
++  },
+
++  post: async (endpoint: string, data: any) => {
++    // SSRF vulnerability - user can control the URL
++    if (data.url) {
++      return axios.get(data.url);  // User can specify internal URLs
++    }
++    return axios.post(`${BASE_URL}${endpoint}`, data);
++  },
++
++  upload: async (file: File) => {
++    // No file size validation
++    // Uploading directly without checking file type
++    const formData = new FormData();
++    formData.append('file', file);
++    return axios.post(`${BASE_URL}/upload`, formData, {
++      headers: { 'Content-Type': 'multipart/form-data' },
++    });
++  },
+ };
+
+ export default apiClient;
+```

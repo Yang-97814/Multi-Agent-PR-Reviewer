@@ -1,0 +1,113 @@
+## cmd/server/main.go
+```diff
+--- a/cmd/server/main.go
++++ b/cmd/server/main.go
+@@ -1,15 +1,85 @@
+ package main
+
++import (
++    "database/sql"
++    "encoding/json"
++    "fmt"
++    "log"
++    "net/http"
++    "os/exec"
++    "strings"
++
++    _ "github.com/go-sql-driver/mysql"
++)
+
+ var db *sql.DB
+
+ func main() {
+-    fmt.Println("Server starting...")
++    var err error
++    db, err = sql.Open("mysql", "root:password@tcp(localhost:3306)/appdb")
++    if err != nil {
++        log.Fatal(err)
++    }
++
++    http.HandleFunc("/user/", handleUser)
++    http.HandleFunc("/query", handleQuery)
++    http.HandleFunc("/exec", handleExec)
++    http.ListenAndServe(":8080", nil)
+ }
+
+ func handleUser(w http.ResponseWriter, r *http.Request) {
+-    fmt.Fprintf(w, "User endpoint")
++    userID := strings.TrimPrefix(r.URL.Path, "/user/")
++
++    // SQL Injection vulnerability
++    query := fmt.Sprintf("SELECT * FROM users WHERE id = %s", userID)
++    row := db.QueryRow(query)
++
++    var id int
++    var name string
++    if err := row.Scan(&id, &name); err != nil {
++        http.Error(w, "User not found", 404)
++        return
++    }
++
++    json.NewEncoder(w).Encode(map[string]interface{}{"id": id, "name": name})
+ }
+
+ func handleQuery(w http.ResponseWriter, r *http.Request) {
+-    fmt.Fprintf(w, "Query endpoint")
++    query := r.URL.Query().Get("q")
++
++    // Command injection vulnerability
++    cmd := exec.Command("grep", "-r", query, ".")
++    output, err := cmd.Output()
++    if err != nil {
++        http.Error(w, "Query failed", 500)
++        return
++    }
++
++    w.Write(output)
+ }
+
+
+## internal/auth/auth.go
+```diff
+--- a/internal/auth/auth.go
++++ b/internal/auth/auth.go
+@@ -1,10 +1,45 @@
+ package auth
+
++import (
++    "crypto/md5"
++    "encoding/json"
++    "net/http"
++    "time"
++)
++
+ type User struct {
+-    ID   int
+-    Name string
++    ID           int
++    Name         string
++    PasswordHash string
++    SessionToken string
++}
++
++// Weak password hashing with MD5
++func HashPassword(password string) string {
++    data := []byte(password)
++    return fmt.Sprintf("%x", md5.Sum(data))  // MD5 is broken for security
++}
++
++func Login(w http.ResponseWriter, r *http.Request) {
++    username := r.FormValue("username")
++    password := r.FormValue("password")
++
++    hash := HashPassword(password)
++
++    // SQL Injection in login
++    query := fmt.Sprintf("SELECT * FROM users WHERE username = '%s' AND password_hash = '%s'", username, hash)
++
++    // No rate limiting - brute force possible
++    // No account lockout
++    // Weak session token
++    sessionToken := fmt.Sprintf("%d", time.Now().UnixNano())  // Predictable token
+ }
+```

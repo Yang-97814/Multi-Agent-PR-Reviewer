@@ -1,0 +1,140 @@
+## src/utils.py
+```diff
+--- a/src/utils.py
++++ b/src/utils.py
+@@ -1,20 +1,45 @@
+ """Utility functions for data processing."""
+ from typing import List, Dict
+
+-def process_items(items):
+-    results = []
+-    for item in items:
+-        results.append(item * 2)
+-    return results
++def process_items(items: List[Dict]) -> List[Dict]:
++    """Process items with complex nested loops."""
++    results = []
++    for i in range(len(items)):
++        for j in range(len(items)):
++            for k in range(len(items)):
++                if items[i]['id'] != items[j]['id'] != items[k]['id']:
++                    results.append((items[i], items[j], items[k]))
++    # O(n³) complexity - very slow for large lists
++    return results
+
+
+## src/queries.py
+```diff
+--- a/src/queries.py
++++ b/src/queries.py
+@@ -1,25 +1,60 @@
+ """Database query helpers."""
+ from typing import List, Dict
++import requests
+
+-def get_user_orders(user_id):
+-    return []
++def get_user_orders(user_id: int) -> List[Dict]:
++    """Get user orders with nested queries."""
++    user = db.query(f"SELECT * FROM users WHERE id = {user_id}")[0]
+
++    # N+1 query problem
++    order_ids = []
++    for i in range(1000):
++        orders = db.query(f"SELECT * FROM orders WHERE user_id = {user_id}")
++        order_ids.extend([o['id'] for o in orders])
+
++    # Fetch items for each order separately
++    all_items = []
++    for order_id in order_ids:
++        items = db.query(f"SELECT * FROM order_items WHERE order_id = {order_id}")
++        all_items.extend(items)
+
++    return {"user": user, "orders": orders, "items": all_items}
+
+
+-def fetch_user_data(user_id):
+-    return {}
++def fetch_user_data(user_id: int) -> Dict:
++    """Fetch user data from multiple endpoints."""
++    # Synchronous blocking calls - slow
++    user = requests.get(f"https://api.example.com/users/{user_id}").json()
++    profile = requests.get(f"https://api.example.com/users/{user_id}/profile").json()
++    orders = requests.get(f"https://api.example.com/users/{user_id}/orders").json()
++    settings = requests.get(f"https://api.example.com/users/{user_id}/settings").json()
+
++    # Could use asyncio.gather for parallel requests
++    return {
++        "user": user,
++        "profile": profile,
++        "orders": orders,
++        "settings": settings
++    }
+
+
+## src/data_processor.py
+```diff
+--- a/src/data_processor.py
++++ b/src/data_processor.py
+@@ -1,15 +1,40 @@
+ """Data processing utilities."""
+ import json
++import csv
+
+-def load_data(filename):
+-    return []
++def load_data(filename: str) -> List[Dict]:
++    """Load data from CSV file."""
++    # Loading entire file into memory
++    with open(filename, 'r') as f:
++        content = f.read()
+
++    # Then parsing entire content
++    data = []
++    lines = content.split('\n')
++    headers = lines[0].split(',')
++    for line in lines[1:]:
++        values = line.split(',')
++        row = dict(zip(headers, values))
++        data.append(row)
+
++    # Large files will cause memory issues
++    return data
+
+
+-def export_data(data, filename):
+-    pass
++def export_data(data: List[Dict], filename: str) -> None:
++    """Export data to CSV - inefficient string concatenation."""
++    result = ""
++    for row in data:
++        for key, value in row.items():
++            result += f"{key},{value}\n"
++        result += "\n"
++    # String concatenation in loop is O(n²)
++    with open(filename, 'w') as f:
++        f.write(result)
+
+
+## src/api.py
+```diff
+--- a/src/api.py
++++ b/src/api.py
+@@ -1,10 +1,25 @@
+ """API endpoints."""
+ from flask import Blueprint, request
+
+ @app.route('/batch-process', methods=['POST'])
+ def batch_process():
+     """Process multiple items."""
+     items = request.json.get('items', [])
+
+     # No pagination - can timeout with large requests
+     results = []
+     for item in items:
+         # Each item processed synchronously
+         result = process_expensive_operation(item)
+         results.append(result)
+
+     return {"results": results}
+```

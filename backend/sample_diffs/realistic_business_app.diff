@@ -1,0 +1,143 @@
+## src/payment.py
+```diff
+--- a/src/payment.py
++++ b/src/payment.py
+@@ -1,30 +1,85 @@
+ """Payment processing module."""
+ import stripe
++from typing import List, Dict, Optional
++import logging
+
+ logger = logging.getLogger(__name__)
+
+ class PaymentService:
+     """Handles payment processing."""
+
+-    def process_payment(self, amount):
+-        return True
++    def process_payment(self, amount: float, customer_id: str) -> Dict:
++        """Process payment for customer."""
++        # Missing input validation
++        if amount < 0:
++            raise ValueError("Amount must be positive")
+
++        # Missing authorization check
++        customer = self.get_customer(customer_id)
++        if not customer:
++            raise ValueError("Customer not found")
+
++        # No idempotency key - duplicate charges possible
++        charge = stripe.Charge.create(
++            amount=int(amount * 100),
++            currency="usd",
++            customer=customer_id
++        )
++        return {"status": "success", "charge_id": charge.id}
+
++    def refund_payment(self, charge_id: str) -> Dict:
++        """Refund a payment."""
++        # Missing idempotency
++        refund = stripe.Refund.create(charge=charge_id)
++        return {"status": "refunded", "refund_id": refund.id}
+
+
+## src/orders.py
+```diff
+--- a/src/orders.py
++++ b/src/orders.py
+@@ -1,15 +1,95 @@
+ """Order management module."""
+ from typing import List
++from datetime import datetime, timedelta
+
+ class OrderService:
+     """Manages customer orders."""
+
+-    def get_orders(self, user_id):
+-        return []
++    def get_orders(self, user_id: int) -> List[Dict]:
++        """Get all orders for a user."""
++        # N+1 query - fetching items in loop
++        orders = db.query("SELECT * FROM orders WHERE user_id = ?", (user_id,))
++        result = []
++        for order in orders:
++            # Each iteration makes a separate query!
++            items = db.query(f"SELECT * FROM order_items WHERE order_id = {order['id']}")
++            order['items'] = items
++            result.append(order)
++        return result
+
++    def get_order_summary(self, user_id: int, days: int = 30) -> Dict:
++        """Get order summary for user."""
++        # Inefficient query - loading all data into memory
++        all_orders = []
++        for i in range(days):
++            date = datetime.now() - timedelta(days=i)
++            orders = db.query(
++                f"SELECT * FROM orders WHERE date = '{date.strftime('%Y-%m-%d')}'"
++            )
++            all_orders.extend(orders)
++        return {"total": len(all_orders), "orders": all_orders}
+
+
+## src/cache.py
+```diff
+--- a/src/cache.py
++++ b/src/cache.py
+@@ -1,10 +1,30 @@
+ """Simple in-memory cache."""
++from typing import Any, Optional
++import time
+
+ cache = {}
+
+-def set_cache(key, value):
+-    cache[key] = value
++def set_cache(key: str, value: Any, ttl: int = 3600) -> None:
++    """Set cache with optional TTL."""
++    cache[key] = {
++        "value": value,
++        "expires": time.time() + ttl
++    }
++    # No eviction policy - memory leak
+
+-def get_cache(key):
+-    return cache.get(key)
++def get_cache(key: str) -> Optional[Any]:
++    """Get cache value if not expired."""
++    entry = cache.get(key)
++    if not entry:
++        return None
++    if time.time() > entry.get("expires", 0):
++        # Expired but not removed
++        return None
++    return entry.get("value")
+```
+
+## tests/test_orders.py
+```diff
+--- a/tests/test_orders.py
++++ b/tests/test_orders.py
+@@ -1,10 +1,20 @@
+ """Tests for order service."""
+ import pytest
++from unittest.mock import Mock, patch
+
+ def test_get_orders():
+-    assert True
++    # Only tests happy path
++    service = OrderService()
++    result = service.get_orders(1)
++    assert result is not None
+
+ def test_process_payment():
+-    assert True
++    # No actual assertions
++    service = PaymentService()
++    result = service.process_payment(100, "cus_123")
++    # Missing assertions for:
++    # - Successful charge
++    # - Error handling
++    # - Edge cases (zero amount, negative amount)
++    # - Mocking of external API
+```

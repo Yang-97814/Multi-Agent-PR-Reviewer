@@ -1,0 +1,107 @@
+## src/database.py
+```diff
+--- a/src/database.py
++++ b/src/database.py
+@@ -1,15 +1,85 @@
+ """Database connection and query module."""
+ import sqlite3
++from typing import List, Dict, Optional
++import hashlib
++import pickle
++import yaml
+
+ DB_PATH = "app.db"
+
+ def get_connection():
+     """Get database connection."""
+     return sqlite3.connect(DB_PATH)
+
+ def query_user(user_id: int) -> Optional[Dict]:
+-    return {}
++    """Query user by ID with SQL injection vulnerability."""
++    conn = get_connection()
++    cursor = conn.cursor()
++    # SQL Injection - direct string formatting
++    query = f"SELECT * FROM users WHERE id = {user_id}"
++    cursor.execute(query)
++    result = cursor.fetchone()
++    conn.close()
++
++    if result:
++        return {"id": result[0], "name": result[1], "email": result[2]}
++    return None
+
+
+-def update_user(user_id, data):
+-    pass
++def update_user(user_id: int, data: Dict) -> bool:
++    """Update user with SQL injection vulnerability."""
++    conn = get_connection()
++    cursor = conn.cursor()
++
++    # SQL Injection in UPDATE
++    query = f"UPDATE users SET name = '{data.get('name', '')}' WHERE id = {user_id}"
++    cursor.execute(query)
++    conn.commit()
++    conn.close()
++    return True
+
+
+-def load_user_data(filename):
+-    pass
++def load_user_data(filename: str) -> Dict:
++    """Load user data from file with path traversal."""
++    import os
++
++    # Path traversal vulnerability
++    filepath = os.path.join("/data/users/", filename)
++    with open(filepath, 'r') as f:
++        data = yaml.load(f)  # Unsafe YAML loading
++    return data
+
+
+-def authenticate(username, password):
+-    return False
++def authenticate(username: str, password: str) -> bool:
++    """Authenticate user with weak hashing."""
++    conn = get_connection()
++    cursor = conn.cursor()
++
++    # Weak MD5 hashing
++    password_hash = hashlib.md5(password.encode()).hexdigest()
++
++    # SQL Injection
++    query = f"SELECT * FROM users WHERE username = '{username}' AND password = '{password_hash}'"
++    cursor.execute(query)
++    result = cursor.fetchone()
++    conn.close()
++
++    return result is not None
+
+
+-def deserialize_session(session_data: bytes):
+-    pass
++def deserialize_session(session_data: bytes) -> Dict:
++    """Deserialize session with pickle - RCE vulnerability."""
++    # Unsafe deserialization
++    return pickle.loads(session_data)
+
+
+-def get_users_by_ids(user_ids: List[int]) -> List[Dict]:
+-    pass
++def get_users_by_ids(user_ids: List[int]) -> List[Dict]:
++    """Get multiple users - N+1 query pattern."""
++    conn = get_connection()
++    cursor = conn.cursor()
++    results = []
++
++    # N+1 query - fetching each user separately
++    for user_id in user_ids:
++        cursor.execute(f"SELECT * FROM users WHERE id = {user_id}")
++        row = cursor.fetchone()
++        if row:
++            results.append({"id": row[0], "name": row[1]})
++
++    conn.close()
++    return results
+```
